@@ -1,0 +1,260 @@
+<meta name='viewport' content='width=device-width, initial-scale=1'/><!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kauã & Eloi: Aventura dos Irmãos</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #5c94fa; font-family: 'Arial', sans-serif; touch-action: manipulation; }
+        canvas { display: block; image-rendering: pixelated; }
+        .controls { position: fixed; bottom: 20px; width: 100%; display: flex; justify-content: space-between; padding: 0 30px; box-sizing: border-box; z-index: 10; }
+        .btn { 
+            width: 70px; height: 70px; background: rgba(255, 255, 255, 0.3); 
+            border-radius: 50%; display: flex; align-items: center; justify-content: center; 
+            font-weight: bold; font-size: 24px; color: white; border: 3px solid #fff;
+            user-select: none; box-shadow: 0 4px 0 rgba(0,0,0,0.2);
+        }
+        .btn:active { background: rgba(255, 255, 255, 0.5); transform: translateY(4px); box-shadow: none; }
+        #victory-screen { 
+            display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: white; padding: 30px; border: 6px solid #ff44aa;
+            text-align: center; border-radius: 20px; z-index: 20; color: #ff44aa;
+            box-shadow: 0 0 50px rgba(0,0,0,0.5);
+        }
+        button {
+            background: #ff44aa; color: white; border: none; padding: 12px 25px;
+            border-radius: 10px; font-weight: bold; cursor: pointer; font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="victory-screen">
+        <h1>❤️ ✨ VITÓRIA! ✨ ❤️</h1>
+        <p style="font-size: 20px;">Kauã e Eloi estão juntos! ❤️❤️❤️</p>
+        <button onclick="resetGame()">Jogar Novamente ❤️</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="controls">
+        <div style="display:flex; gap: 20px;">
+            <div class="btn" id="leftBtn">◀</div>
+            <div class="btn" id="rightBtn">▶</div>
+        </div>
+        <div class="btn" id="jumpBtn" style="background: rgba(255, 200, 0, 0.6);">↑</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const victoryScreen = document.getElementById("victory-screen");
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        const worldWidth = 4000;
+        const groundY = canvas.height - 100;
+        
+        let gameActive = true;
+        let player = { x: 50, y: groundY - 100, w: 30, h: 52, dy: 0, jump: -16, speed: 7, grounded: false, facing: 1 };
+        let eloi = { x: 3800, y: groundY - 52, w: 30, h: 52 };
+        let cameraX = 0;
+        let moveLeft = false, moveRight = false;
+        
+        // Sistema de partículas de corações
+        let heartParticles = [];
+
+        function createHeart(x, y) {
+            heartParticles.push({
+                x: x,
+                y: y,
+                size: Math.random() * 15 + 10,
+                speedX: (Math.random() - 0.5) * 4,
+                speedY: -Math.random() * 3 - 2,
+                opacity: 1
+            });
+        }
+
+        const clouds = Array.from({length: 15}, () => ({ x: Math.random() * worldWidth, y: 50 + Math.random() * 150 }));
+        const platforms = [
+            {x: 0, y: groundY, w: 800},
+            {x: 950, y: groundY - 80, w: 220},
+            {x: 1250, y: groundY - 180, w: 200},
+            {x: 1600, y: groundY, w: 650},
+            {x: 2350, y: groundY - 100, w: 300},
+            {x: 2750, y: groundY - 200, w: 180},
+            {x: 3050, y: groundY, w: 1000}
+        ];
+        const enemies = [
+            {x: 1700, start: 1620, end: 2200, speed: 4, y: groundY - 30},
+            {x: 3200, start: 3080, end: 3900, speed: 5, y: groundY - 30}
+        ];
+
+        function respawn() {
+            player.x = 50; player.y = groundY - 100; player.dy = 0; cameraX = 0;
+        }
+
+        function resetGame() {
+            victoryScreen.style.display = "none";
+            gameActive = true;
+            heartParticles = [];
+            respawn();
+        }
+
+        function setupBtn(id, action) {
+            const btn = document.getElementById(id);
+            btn.addEventListener("touchstart", (e) => { e.preventDefault(); action(true); });
+            btn.addEventListener("touchend", (e) => { e.preventDefault(); action(false); });
+            btn.addEventListener("mousedown", () => action(true));
+            btn.addEventListener("mouseup", () => action(false));
+        }
+
+        setupBtn("leftBtn", (v) => { moveLeft = v; if(v) player.facing = -1; });
+        setupBtn("rightBtn", (v) => { moveRight = v; if(v) player.facing = 1; });
+        
+        const jumpAction = (e) => {
+            e.preventDefault();
+            if(player.grounded && gameActive) { player.dy = player.jump; player.grounded = false; }
+        };
+        document.getElementById("jumpBtn").addEventListener("touchstart", jumpAction);
+        document.getElementById("jumpBtn").addEventListener("mousedown", jumpAction);
+
+        function drawHeart(x, y, size, opacity) {
+            ctx.save();
+            ctx.globalAlpha = opacity;
+            ctx.fillStyle = "#ff44aa";
+            ctx.beginPath();
+            ctx.moveTo(x, y + size / 4);
+            ctx.quadraticCurveTo(x, y, x - size / 2, y);
+            ctx.quadraticCurveTo(x - size, y, x - size, y + size / 2);
+            ctx.quadraticCurveTo(x - size, y + size, x, y + size * 1.5);
+            ctx.quadraticCurveTo(x + size, y + size, x + size, y + size / 2);
+            ctx.quadraticCurveTo(x + size, y, x + size / 2, y);
+            ctx.quadraticCurveTo(x, y, x, y + size / 4);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawHuman(p, hairColor, clothesColor, skinColor, facing = 1) {
+            const headSize = 18;
+            ctx.fillStyle = "#333";
+            ctx.fillRect(p.x + 5, p.y + p.h - 10, 8, 10);
+            ctx.fillRect(p.x + p.w - 13, p.y + p.h - 10, 8, 10);
+            ctx.fillStyle = clothesColor;
+            ctx.fillRect(p.x + 2, p.y + headSize, p.w - 4, p.h - headSize - 8);
+            ctx.fillStyle = skinColor;
+            ctx.fillRect(p.x + (p.w - headSize)/2, p.y + 2, headSize, headSize);
+            ctx.fillStyle = hairColor;
+            ctx.fillRect(p.x + (p.w - headSize)/2, p.y, headSize, 7);
+            let hairSide = facing > 0 ? p.x + (p.w + headSize)/2 - 5 : p.x + (p.w - headSize)/2;
+            ctx.fillRect(hairSide, p.y, 5, 12);
+            ctx.fillStyle = "black";
+            let eyeX = facing > 0 ? p.x + (p.w - headSize)/2 + 12 : p.x + (p.w - headSize)/2 + 3;
+            ctx.fillRect(eyeX, p.y + 10, 3, 3);
+        }
+
+        function update() {
+            if (gameActive) {
+                if (moveLeft && player.x > 0) player.x -= player.speed;
+                if (moveRight && player.x < worldWidth - player.w) player.x += player.speed;
+
+                player.dy += 0.85;
+                player.y += player.dy;
+                player.grounded = false;
+
+                platforms.forEach(p => {
+                    if (player.x < p.x + p.w && player.x + player.w > p.x &&
+                        player.y + player.h > p.y && player.y + player.h < p.y + 35 && player.dy >= 0) {
+                        player.y = p.y - player.h;
+                        player.dy = 0; player.grounded = true;
+                    }
+                });
+
+                enemies.forEach(en => {
+                    en.x += en.speed;
+                    if (en.x > en.end || en.x < en.start) en.speed *= -1;
+                    if (player.x < en.x + 25 && player.x + player.w > en.x + 5 &&
+                        player.y < en.y + 25 && player.y + player.h > en.y + 5) respawn();
+                });
+
+                if (player.y > canvas.height + 100) respawn();
+
+                if (player.x + player.w > eloi.x) {
+                    gameActive = false;
+                    victoryScreen.style.display = "block";
+                }
+            } else {
+                // Quando vence, cria corações continuamente
+                if(Math.random() < 0.1) createHeart(player.x + 15, player.y);
+                if(Math.random() < 0.1) createHeart(eloi.x + 15, eloi.y);
+            }
+
+            // Atualizar corações
+            heartParticles.forEach((hp, index) => {
+                hp.x += hp.speedX;
+                hp.y += hp.speedY;
+                hp.opacity -= 0.01;
+                if(hp.opacity <= 0) heartParticles.splice(index, 1);
+            });
+
+            let targetCameraX = player.x - canvas.width / 3;
+            cameraX += (targetCameraX - cameraX) * 0.1; 
+            if (cameraX < 0) cameraX = 0;
+            if (cameraX > worldWidth - canvas.width) cameraX = worldWidth - canvas.width;
+
+            draw();
+            requestAnimationFrame(update);
+        }
+
+        function draw() {
+            ctx.clearRect(0,0, canvas.width, canvas.height);
+            let grd = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            grd.addColorStop(0, "#5c94fa");
+            grd.addColorStop(1, "#b0d0ff");
+            ctx.fillStyle = grd;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.translate(-cameraX, 0);
+
+            // Nuvens
+            ctx.fillStyle = "rgba(255,255,255,0.7)";
+            clouds.forEach(c => { ctx.beginPath(); ctx.arc(c.x + (cameraX * 0.3), c.y, 25, 0, Math.PI*2); ctx.fill(); });
+            
+            // Plataformas
+            platforms.forEach(p => {
+                for(let i = 0; i < p.w; i += 40) {
+                    ctx.fillStyle = "#cc6633";
+                    ctx.fillRect(p.x + i, p.y, Math.min(40, p.w - i), 40);
+                    ctx.strokeStyle = "#883300"; ctx.strokeRect(p.x + i, p.y, Math.min(40, p.w - i), 40);
+                }
+            });
+
+            // Inimigos
+            enemies.forEach(en => {
+                ctx.fillStyle = "#795548"; ctx.fillRect(en.x, en.y, 30, 30);
+                ctx.fillStyle = "black"; ctx.fillRect(en.x+5, en.y+10, 5, 5); ctx.fillRect(en.x+20, en.y+10, 5, 5);
+            });
+
+            // Desenhar corações
+            heartParticles.forEach(hp => drawHeart(hp.x, hp.y, hp.size, hp.opacity));
+
+            drawHuman(player, "#f1c40f", "#27ae60", "#ffe0bd", player.facing);
+            drawHuman(eloi, "#5d4037", "#2980b9", "#ffe0bd", -1);
+
+            ctx.fillStyle = "white"; ctx.font = "bold 14px Arial"; ctx.textAlign = "center";
+            ctx.fillText("Kauã", player.x + player.w/2, player.y - 12);
+            ctx.fillText("Eloi", eloi.x + eloi.w/2, eloi.y - 12);
+
+            ctx.restore();
+        }
+
+        update();
+    </script>
+</body>
+</html>
